@@ -1,5 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
-import useAxios from "axios-hooks";
+import { useState, useEffect, useCallback, useRef } from "react";
+import PropTypes from "prop-types";
+import { endPoint } from "../coachingApi";
+import { parseCallIn } from "../incidentEdit";
 import axios from "axios";
 import ComboBox from "./ComboBox";
 import ComboBoxGroup from "./ComboBoxGroup";
@@ -14,8 +16,6 @@ const readFileAsBase64 = (file) => {
   });
 };
 
-const endPoint =
-  "https://script.google.com/macros/s/AKfycbxDTKoWW2joDpaK075TH2yUY6FFvVIWByjsj_Yqfvfwai-n-B6IUfaWnaO5T_ImefId/exec";
 
 // The dropdown data (drivers / users / coaching types) changes rarely, but the
 // Google Apps Script backend can take 30-60s when it is queued behind the
@@ -49,9 +49,7 @@ const saveCachedDropdowns = (d) => {
   }
 };
 
-// A unique id for one submission attempt. It is generated once per press
-// of Submit and reused for every retry of that same coaching, which is
-// what lets the backend recognise a retry and refuse to write it twice.
+// Keep the ID across automatic and manual retries of an unchanged draft.
 const newSubmissionId = () => {
   try {
     if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
@@ -98,44 +96,36 @@ function Field({ label, required, children }) {
   );
 }
 
-export default function MainForm() {
-  const [selectedDriver, setSelectedDriver] = useState({});
-  const [selectedIncident, setSelectedIncident] = useState(null);
-  const [selectedHomeTerminal, setHomeTerminal] = useState("");
-  const [submittedBy, setSubmittedBy] = useState({});
-  const [description, setDescription] = useState("");
-  const [contactMethod, setContactMethod] = useState("");
-
-  const [calledInDate, setCalledInDate] = useState(getTodayDate());
-  const [calledInTime, setCalledInTime] = useState("");
-  const [scheduledStartDate, setScheduledStartDate] = useState(getTodayDate());
-  const [scheduledStartTime, setScheduledStartTime] = useState("");
-
-  const [fileData, setFileData] = useState(null);
-  // Bumped after a successful submit to force the file input to remount.
-  // A file input is uncontrolled - React cannot clear the filename the
-  // browser displays by setting state, so the old attachment stayed
-  // visible on the form after submitting. Remounting gives a fresh,
-  // genuinely empty input.
-  const [fileInputKey, setFileInputKey] = useState(0);
+export default function MainForm({ record = null, onSaved, onBusy }) {
+  const editing = Boolean(record);
+  const savedCall = parseCallIn(record?.description);
+  const [selectedDriver, setSelectedDriver] = useState(record ? { name: record.driverName } : {});
+  const [selectedIncident, setSelectedIncident] = useState(record ? { name: record.incident } : null);
+  const [selectedHomeTerminal, setHomeTerminal] = useState(record?.homeTerminal || "");
+  const [submittedBy, setSubmittedBy] = useState(record ? { name: record.submittedBy } : {});
+  const [updatedBy, setUpdatedBy] = useState(null);
+  const [description, setDescription] = useState(record?.description || "");
+  const [contactMethod, setContactMethod] = useState(record?.contactMethod || "");
+  const initialDate = editing ? "" : getTodayDate();
+  const [calledInDate, setCalledInDate] = useState(savedCall?.[0] || initialDate);
+  const [calledInTime, setCalledInTime] = useState(savedCall?.[1] || "");
+  const [scheduledStartDate, setScheduledStartDate] = useState(savedCall?.[2] || initialDate);
+  const [scheduledStartTime, setScheduledStartTime] = useState(savedCall?.[3] || "");
+  const [fileData, setFileData] = useState([]);
+  const [postLoading, setPostLoading] = useState(false);
   const [warning, setWarning] = useState(false);
-  const [successMessage, setSuccessMessage] = useState(false);
   const [submitError, setSubmitError] = useState("");
-
-  const isCallIn =
-    selectedIncident?.name?.toLowerCase().replace(/\s+/g, "").includes("call-in") ||
-    selectedIncident?.name?.toLowerCase().replace(/\s+/g, "").includes("callin");
-
-  const callInDescription = `Driver called in on ${formatDateForDescription(calledInDate)} at ${
-    calledInTime ? formatTimeForDescription(calledInTime) : "[time called in]"
-  }. Driver was scheduled to start on ${formatDateForDescription(scheduledStartDate)} at ${
-    scheduledStartTime ? formatTimeForDescription(scheduledStartTime) : "[scheduled start time]"
-  }.`;
-
-  const finalDescription = isCallIn ? callInDescription : description;
-
-  const isSubmitDisabled =
-    !submittedBy?.name || !contactMethod || !finalDescription;
+  const saving = useRef(false);
+  const attempt = useRef(null);
+  const isCallIn = /call-?in/i.test(selectedIncident?.name?.replace(/\s+/g, "") || "");
+  const structuredCall = isCallIn && !(editing && record.incident === selectedIncident?.name && !savedCall);
+  const parts = [calledInDate, calledInTime, scheduledStartDate, scheduledStartTime];
+  const originalTimes = savedCall && savedCall.every((v, i) => v === parts[i]);
+  const generated = "Driver called in on " + formatDateForDescription(calledInDate) +
+    " at " + formatTimeForDescription(calledInTime) + ". Driver was scheduled to start on " +
+    formatDateForDescription(scheduledStartDate) + " at " + formatTimeForDescription(scheduledStartTime) + ".";
+  const finalDescription = structuredCall ? (originalTimes ? record.description : generated) : description;
+  const isSubmitDisabled = editing ? !updatedBy?.name : !submittedBy?.name || !contactMethod || !finalDescription;
 
   // Start from whatever the browser already has, so the form can render on the
   // first paint even while the network request is still in flight.
@@ -143,7 +133,6 @@ export default function MainForm() {
 
   const [liveData, setLiveData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
 
   // Google intermittently answers this endpoint with an HTML page reading
   // "Sorry, unable to open the file at this time" — and sends it with an
@@ -154,7 +143,6 @@ export default function MainForm() {
   const loadDropdowns = useCallback(async () => {
     const MAX_ATTEMPTS = 4;
     setLoading(true);
-    setLoadFailed(false);
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
@@ -180,7 +168,6 @@ export default function MainForm() {
     }
 
     setLoading(false);
-    setLoadFailed(true);
   }, []);
 
   useEffect(() => {
@@ -193,142 +180,74 @@ export default function MainForm() {
   const formData = liveData || cachedData;
   const usingCachedCopy = !liveData && !!cachedData;
 
-  // Submitting. Separate timeout; a failure here must NOT wipe the form.
-  const [{ loading: postLoading }, executePost] = useAxios(
-    { url: endPoint + "?route=createIncident", method: "POST", timeout: 60000 },
-    { manual: true }
-  );
-
-  const handleFileChange = async (event) => {
-    const files = event.target.files;
-    const allFileData = [];
-    for (let i = 0; i < files.length; i++) {
-      const myFile = files[i];
-      if (myFile) {
-        const contentBase64String = await readFileAsBase64(myFile);
-        allFileData.push({
-          content: contentBase64String,
-          contentType: myFile.type,
-          fileName: myFile.name,
-        });
-      }
-    }
-    setFileData(allFileData);
-  };
-
   useEffect(() => {
-    if (selectedDriver?.name && formData?.drivers) {
-      const found = formData.drivers.find((d) => d[0] === selectedDriver.name);
-      if (found) setHomeTerminal(found[1]);
-    }
-  }, [selectedDriver, formData]);
+    if (editing || !selectedDriver?.name) return;
+    const driver = formData?.drivers?.find((d) => d[0] === selectedDriver.name);
+    if (driver) setHomeTerminal(driver[1]);
+  }, [editing, selectedDriver, formData]);
 
-  useEffect(() => {
-    if (isCallIn) {
-      setCalledInDate((v) => v || getTodayDate());
-      setScheduledStartDate((v) => v || getTodayDate());
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (saving.current) return;
+    const fields = {
+      homeTerminal: selectedHomeTerminal, incident: selectedIncident?.name || "",
+      description: finalDescription, contactMethod,
+    };
+    const changes = Object.fromEntries(Object.entries(fields).filter(([k,v]) => !editing || v !== record[k]));
+    if (!selectedDriver?.name || isSubmitDisabled || Object.values(changes).some(v => !v.trim()) ||
+        (structuredCall && parts.some(v => !v))) {
+      setWarning(true);
+      return;
     }
-  }, [isCallIn]);
-
-  async function handleSubmit(e) {
-    e.preventDefault();
+    if (editing && !Object.keys(changes).length && !fileData.length) {
+      onSaved("No changes to " + record.id + ".");
+      return;
+    }
+    saving.current = true;
+    setPostLoading(true);
+    onBusy(true);
+    setWarning(false);
     setSubmitError("");
-
-    if (
-      !selectedDriver?.name ||
-      !selectedIncident?.name ||
-      !submittedBy?.name ||
-      !contactMethod ||
-      !finalDescription ||
-      !selectedHomeTerminal ||
-      (isCallIn && (!calledInDate || !calledInTime || !scheduledStartDate || !scheduledStartTime))
-    ) {
-      return setWarning(true);
+    try {
+      const files = await Promise.all(fileData.map(async file => ({
+        content: await readFileAsBase64(file), contentType: file.type || "application/octet-stream", fileName: file.name,
+      })));
+      const request = editing
+        ? { id: record.id, revision: record.revision, updatedBy: updatedBy.name, changes, file: files }
+        : { ...fields, driverName: selectedDriver.name, submittedBy: submittedBy.name, file: files };
+      const signature = JSON.stringify(request);
+      if (attempt.current?.signature !== signature) {
+        attempt.current = { signature, submissionId: newSubmissionId(), datetime: new Date().toISOString() };
+      }
+      request.submissionId = attempt.current.submissionId;
+      if (!editing) request.datetime = attempt.current.datetime;
+      const route = editing ? "updateIncident" : "createIncident";
+      for (let retry = 0; retry < 3; retry++) {
+        let result;
+        try {
+          const response = await axios.post(endPoint + "?route=" + route, JSON.stringify(request),
+            { timeout: 60000, headers: { "Content-Type": "text/plain;charset=UTF-8" } });
+          result = response.data;
+        } catch { /* A lost response can be retried with the same request ID. */ }
+        if (result?.status === "ok") {
+          onSaved(editing ? (result.unchanged ? "No changes to " : "Changes saved to ") + record.id + "."
+            : "Coaching record submitted successfully!");
+          return;
+        }
+        if (result?.status === "error" && !result.retryable) {
+          setSubmitError(result.message || "The server rejected the submission.");
+          return;
+        }
+        if (retry < 2) await new Promise(resolve => setTimeout(resolve, 1500 * (retry + 1)));
+      }
+      setSubmitError("Could not confirm the save. Your entries are still here. Retry to check the same submission.");
+    } catch {
+      setSubmitError("Could not read the selected files. Select the attachments again and retry.");
+    } finally {
+      saving.current = false;
+      setPostLoading(false);
+      onBusy(false);
     }
-
-    const submissionId = newSubmissionId();
-
-    const body = {
-      driverName: selectedDriver.name,
-      homeTerminal: selectedHomeTerminal,
-      datetime: new Date().toISOString(),
-      description: finalDescription,
-      incident: selectedIncident.name,
-      submittedBy: submittedBy.name,
-      contactMethod: contactMethod,
-      submissionId: submissionId,
-      file: fileData,
-    };
-
-    const clearForm = () => {
-      setDescription("");
-      setHomeTerminal("");
-      setFileData(null);
-      setFileInputKey((k) => k + 1);   // clears the filename shown by the input
-      setSubmittedBy({});
-      setSelectedDriver({});
-      setSelectedIncident(null);
-      setContactMethod("");
-      setCalledInDate(getTodayDate());
-      setCalledInTime("");
-      setScheduledStartDate(getTodayDate());
-      setScheduledStartTime("");
-      setSuccessMessage(true);
-      setWarning(false);
-      setTimeout(() => setSuccessMessage(false), 4000);
-    };
-
-    // An Apps Script POST answers through a redirect, and that redirect
-    // sometimes fails AFTER the coaching has already been written. When it
-    // does, the server replies {"error":"Endpoint not found"} even though
-    // the record saved fine - which is indistinguishable from here.
-    //
-    // So we just send again, carrying the SAME submissionId. The backend
-    // writes a given id at most once, so a retry either completes a
-    // submission that never landed, or is recognised as a repeat and
-    // ignored. Either way exactly one coaching record exists, and the
-    // driver gets exactly one ASR message.
-    const MAX_TRIES = 3;
-    let lastDetail = "";
-
-    for (let attempt = 1; attempt <= MAX_TRIES; attempt++) {
-      let result = null;
-
-      try {
-        const response = await executePost({ data: JSON.stringify(body) });
-        result = response?.data;
-      } catch (err) {
-        lastDetail = "could not reach the server";
-      }
-
-      // Saved. status 'ok' covers both a fresh write and the backend
-      // telling us this id was already recorded.
-      if (result && result.status === "ok") {
-        clearForm();
-        return;
-      }
-
-      // A genuine rejection - retrying will not change the outcome,
-      // unless the backend explicitly flagged it as worth retrying.
-      if (result && result.status === "error" && !result.retryable) {
-        setSubmitError(result.message || "The server rejected the submission.");
-        return;
-      }
-
-      if (result) {
-        lastDetail = result.message || result.error || "unrecognised response";
-      }
-
-      if (attempt < MAX_TRIES) {
-        await new Promise((r) => setTimeout(r, 1500 * attempt));
-      }
-    }
-
-    setSubmitError(
-      "Could not confirm this submission after several attempts (" + lastDetail + "). " +
-      "Your entries are still here, and it is safe to press Submit again - the server " +
-      "will not record the same coaching twice."
-    );
   }
 
   // ---- Load states -------------------------------------------------
@@ -360,11 +279,18 @@ export default function MainForm() {
     );
   }
 
+  const types = formData.types.map(group => ({
+    ...group, items: (group.items || []).map(name => ({ id: name, name })),
+  }));
+  if (record?.incident && !types.some(group => group.items.some(item => item.name === record.incident))) {
+    types.push({ columnName: "Saved coaching type", items: [{ id: record.incident, name: record.incident }] });
+  }
   const inputClass =
     "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30";
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-6">
+    <form onSubmit={handleSubmit} noValidate>
+      <fieldset disabled={postLoading} className="space-y-6">
 
       {/* Shown only when we are rendering from the stored copy while a
           refresh is still running, or when the refresh failed outright. */}
@@ -393,13 +319,13 @@ export default function MainForm() {
       {/* Driver Info */}
       <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 space-y-4">
         <SectionLabel>Driver Information</SectionLabel>
-        <ComboBox
+        {editing ? <Field label="Driver"><span>{record.driverName}</span></Field> : <ComboBox
           title="Driver Name"
           required
           items={formData.drivers.map((driver, i) => ({ id: i, name: driver[0] }))}
           selectedPerson={selectedDriver}
           setSelectedPerson={setSelectedDriver}
-        />
+        />}
         <Field label="Home Terminal" required>
           <input
             type="text"
@@ -417,15 +343,12 @@ export default function MainForm() {
         <ComboBoxGroup
           title="Coaching Type"
           required
-          items={formData.types.map((typeone) => ({
-            ...typeone,
-            items: (typeone.items || []).map((item) => ({ id: item, name: item })),
-          }))}
+          items={types}
           selectedPerson={selectedIncident}
           setSelectedPerson={setSelectedIncident}
         />
 
-        {isCallIn && (
+        {structuredCall && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
             <h3 className="text-sm font-semibold text-emerald-900">Call-in Details</h3>
             <p className="mt-1 text-xs text-emerald-700">
@@ -452,10 +375,10 @@ export default function MainForm() {
           <textarea
             rows={4}
             onChange={(e) => setDescription(e.target.value)}
-            value={isCallIn ? callInDescription : description}
-            readOnly={isCallIn}
-            placeholder={isCallIn ? "" : "Describe the coaching incident…"}
-            className={`${inputClass} resize-none ${isCallIn ? "cursor-not-allowed bg-slate-100 text-slate-500" : ""}`}
+            value={finalDescription}
+            readOnly={structuredCall}
+            placeholder={structuredCall ? "" : "Describe the coaching incident…"}
+            className={`${inputClass} resize-none ${structuredCall ? "cursor-not-allowed bg-slate-100 text-slate-500" : ""}`}
           />
         </Field>
       </div>
@@ -464,12 +387,15 @@ export default function MainForm() {
       <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 space-y-4">
         <SectionLabel>Submission Info</SectionLabel>
 
+        {editing && (
+          <div className="text-sm text-slate-600">Originally submitted by {record.submittedBy || "unknown"} · {record.dateLabel}</div>
+        )}
         <ComboBox
-          title="Submitted By"
+          title={editing ? "Updated by" : "Submitted By"}
           required
           items={formData.users.map((name, i) => ({ id: i, name }))}
-          selectedPerson={submittedBy}
-          setSelectedPerson={setSubmittedBy}
+          selectedPerson={editing ? updatedBy : submittedBy}
+          setSelectedPerson={editing ? setUpdatedBy : setSubmittedBy}
         />
 
         <Field label="Made contact with driver regarding this coaching by" required>
@@ -479,6 +405,8 @@ export default function MainForm() {
             className={inputClass}
           >
             <option value="">-- Select contact method --</option>
+            {record?.contactMethod && !["Phone conversation", "ASR Message", "In Person"].includes(record.contactMethod) &&
+              <option value={record.contactMethod}>{record.contactMethod}</option>}
             <option value="Phone conversation">Phone conversation</option>
             <option value="ASR Message">ASR Message</option>
             <option value="In Person">In Person</option>
@@ -486,10 +414,13 @@ export default function MainForm() {
         </Field>
 
         <Field label="Attachment (optional)">
+          {record?.attachments.map((url, i) => /^https?:\/\//i.test(url) &&
+            <a key={url + i} className="text-emerald-700 underline" href={url} target="_blank" rel="noreferrer">
+              Existing attachment {i + 1}
+            </a>)}
           <input
-            key={fileInputKey}
             type="file"
-            onChange={handleFileChange}
+            onChange={e => setFileData(Array.from(e.target.files || []))}
             multiple
             className="mt-1 block w-full text-sm text-slate-500
               file:mr-4 file:rounded-lg file:border file:border-slate-300
@@ -518,15 +449,6 @@ export default function MainForm() {
         </div>
       )}
 
-      {successMessage && (
-        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
-          <svg className="h-4 w-4 shrink-0 text-green-500" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.857-9.809a.75.75 0 00-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 10-1.06 1.061l2.5 2.5a.75.75 0 001.137-.089l4-5.5z" clipRule="evenodd" />
-          </svg>
-          Coaching record submitted successfully!
-        </div>
-      )}
-
       <div className="flex items-center justify-between pt-2">
         {isSubmitDisabled && !postLoading && (
           <p className="text-xs text-slate-400 italic">
@@ -542,9 +464,14 @@ export default function MainForm() {
               : "bg-emerald-700 text-white hover:bg-emerald-600 focus-visible:outline-emerald-600"
           }`}
         >
-          {postLoading ? "Submitting…" : "Submit Coaching Record"}
+          {postLoading ? "Saving…" : editing ? "Save changes" : "Submit Coaching Record"}
         </button>
       </div>
+      </fieldset>
     </form>
   );
 }
+
+MainForm.propTypes = { record: PropTypes.object, onSaved: PropTypes.func.isRequired, onBusy: PropTypes.func.isRequired };
+SectionLabel.propTypes = { children: PropTypes.node };
+Field.propTypes = { children: PropTypes.node, label: PropTypes.string, required: PropTypes.bool };

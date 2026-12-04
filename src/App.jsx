@@ -1,4 +1,4 @@
-import { MainForm } from "./components";
+import CoachingPage from "./components/CoachingPage";
 
 export default function App() {
   return (
@@ -28,12 +28,12 @@ export default function App() {
             Coaching
           </h2>
           <p className="mt-2 text-sm text-slate-600">
-            Complete the required fields below, then submit the coaching record.
+            Submit a coaching record or update an existing incident.
           </p>
         </div>
 
         <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <MainForm />
+          <CoachingPage />
         </section>
       </main>
     </div>
