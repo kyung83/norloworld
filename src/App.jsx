@@ -6,9 +6,11 @@ export default function App() {
       <header className="border-b border-slate-200 bg-white shadow-sm">
         <div className="mx-auto flex max-w-5xl items-center px-6 py-4">
           <img
-            className="h-14 w-auto"
-            src="https://www.norloworld.com/static/mainimages/northern-logistics-logo.png"
+            className="h-12 w-auto shrink-0 sm:h-14"
+            src={import.meta.env.BASE_URL + "northern-logistics-logo.png"}
             alt="Northern Logistics"
+            width={326}
+            height={150}
           />
 
           <div className="ml-4">
