@@ -1,3 +1,15 @@
+export const maxCostCents = 999999999999999;
+const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+export const formatCost = cents => currency.format(cents / 100);
+
+// Split the input as decimal text so every accepted amount is an exact number of cents.
+export function parseCostCents(input) {
+  const match = /^\$?\s*((?:\d{1,3}(?:,\d{3})+|\d+)?)(?:\.(\d{0,2}))?$/.exec(input.trim());
+  if (!match || (!match[1] && !match[2])) return null;
+  const cents = Number(match[1].replaceAll(",", "") + (match[2] || "").padEnd(2, "0"));
+  return Number.isSafeInteger(cents) && cents <= maxCostCents ? cents : null;
+}
+
 // Keep older narratives editable as text unless all four values round-trip.
 export function parseCallIn(description) {
   const match = /^Driver called in on (\d{2}\/\d{2}\/\d{4}) at (.+?)\. Driver was scheduled to start on (\d{2}\/\d{2}\/\d{4}) at (.+?)\.$/.exec(description || "");

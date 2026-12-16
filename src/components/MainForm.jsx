@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import PropTypes from "prop-types";
 import { endPoint } from "../coachingApi";
-import { parseCallIn } from "../incidentEdit";
+import { formatCost, maxCostCents, parseCallIn, parseCostCents } from "../incidentEdit";
 import axios from "axios";
 import ComboBox from "./ComboBox";
 import ComboBoxGroup from "./ComboBoxGroup";
@@ -105,6 +105,21 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
   const [submittedBy, setSubmittedBy] = useState(record ? { name: record.submittedBy } : {});
   const [updatedBy, setUpdatedBy] = useState(null);
   const [description, setDescription] = useState(record?.description || "");
+  const [costInput, setCostInput] = useState("");
+  const hasCost = costInput.trim() !== "";
+  const cents = parseCostCents(costInput);
+  const newTotal = (record?.totalCostCents ?? 0) + (cents ?? 0);
+  const invalidCost = hasCost && (cents === null || (editing && cents === 0) || newTotal > maxCostCents);
+  let costFeedback = editing ? "" : "Leave blank if the cost is unknown.";
+  if (record?.costNeedsReview) {
+    costFeedback = "Review the saved amount in column G of the incident log before adding a cost.";
+  } else if (newTotal > maxCostCents) {
+    costFeedback = "The total is too large to store to the cent.";
+  } else if (invalidCost) {
+    costFeedback = "Enter " + (editing ? "a positive amount" : "zero or a positive amount") + " with up to two decimal places.";
+  } else if (editing && hasCost) {
+    costFeedback = "New total · " + formatCost(newTotal);
+  }
   const [contactMethod, setContactMethod] = useState(record?.contactMethod || "");
   const initialDate = editing ? "" : getTodayDate();
   const [calledInDate, setCalledInDate] = useState(savedCall?.[0] || initialDate);
@@ -199,7 +214,8 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
       setWarning(true);
       return;
     }
-    if (editing && !Object.keys(changes).length && !fileData.length) {
+    if (invalidCost) return;
+    if (editing && !Object.keys(changes).length && !fileData.length && !hasCost) {
       onSaved("No changes to " + record.id + ".");
       return;
     }
@@ -215,6 +231,7 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
       const request = editing
         ? { id: record.id, revision: record.revision, updatedBy: updatedBy.name, changes, file: files }
         : { ...fields, driverName: selectedDriver.name, submittedBy: submittedBy.name, file: files };
+      if (hasCost) request[editing ? "additionalCostCents" : "initialCostCents"] = cents;
       const signature = JSON.stringify(request);
       if (attempt.current?.signature !== signature) {
         attempt.current = { signature, submissionId: newSubmissionId(), datetime: new Date().toISOString() };
@@ -381,6 +398,21 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
             className={`${inputClass} resize-none ${structuredCall ? "cursor-not-allowed bg-slate-100 text-slate-500" : ""}`}
           />
         </Field>
+        <div className="space-y-2">
+          {editing && <p className="text-sm text-slate-700">Current total · <strong>{
+            record.costNeedsReview ? "Needs review" :
+              record.totalCostCents == null ? "No cost recorded" : formatCost(record.totalCostCents)
+          }</strong></p>}
+          <label className="block text-sm font-medium text-slate-700" htmlFor="incident-cost">
+            {editing ? "Additional cost" : "Initial cost"} (optional)
+          </label>
+          <input id="incident-cost" type="text" inputMode="decimal" placeholder="$0.00"
+            value={costInput} onChange={e => setCostInput(e.target.value)} disabled={record?.costNeedsReview}
+            aria-invalid={invalidCost} aria-describedby="cost-feedback" className={inputClass} />
+          <p id="cost-feedback" aria-live="polite" className={invalidCost ? "text-sm text-red-700" : "text-sm text-slate-600"}>
+            {costFeedback}
+          </p>
+        </div>
       </div>
 
       {/* Submission Info */}
@@ -457,9 +489,9 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
         )}
         <button
           type="submit"
-          disabled={isSubmitDisabled || postLoading}
+          disabled={isSubmitDisabled || invalidCost || postLoading}
           className={`ml-auto rounded-lg px-8 py-2.5 text-sm font-semibold shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
-            isSubmitDisabled || postLoading
+            isSubmitDisabled || invalidCost || postLoading
               ? "cursor-not-allowed bg-slate-200 text-slate-400"
               : "bg-emerald-700 text-white hover:bg-emerald-600 focus-visible:outline-emerald-600"
           }`}
