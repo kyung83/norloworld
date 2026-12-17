@@ -61,6 +61,19 @@ const newSubmissionId = () => {
 
 const getTodayDate = () => new Date().toISOString().split("T")[0];
 
+// A positive gold star can be flagged as Driver of the Month or a clean
+// inspection. The flag only changes the type written to column E; the
+// coaching DB's _type_map keeps both in the Gold Star category and _points
+// scores them at 2. Neither value is on the Types tab, so they only ever
+// arrive through these checkboxes.
+const GOLD_STAR = "positive gold star";
+const GOLD_STAR_FLAGS = [
+  { type: "positive gold star - driver of the month", label: "Driver of the Month" },
+  { type: "positive gold star - clean inspection", label: "Clean Inspection" },
+];
+const isGoldStarFlag = (name) => GOLD_STAR_FLAGS.some((f) => f.type === name);
+const isGoldStar = (item) => (item?.name || "").trim().toLowerCase() === GOLD_STAR;
+
 const formatDateForDescription = (dateValue) => {
   if (!dateValue) return "";
   const [year, month, day] = dateValue.split("-");
@@ -100,7 +113,11 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
   const editing = Boolean(record);
   const savedCall = parseCallIn(record?.description);
   const [selectedDriver, setSelectedDriver] = useState(record ? { name: record.driverName } : {});
-  const [selectedIncident, setSelectedIncident] = useState(record ? { name: record.incident } : null);
+  const [selectedIncident, setSelectedIncident] = useState(
+    record ? { name: isGoldStarFlag(record.incident) ? GOLD_STAR : record.incident } : null);
+  const [goldStarFlag, setGoldStarFlag] = useState(isGoldStarFlag(record?.incident) ? record.incident : "");
+  const goldStar = isGoldStar(selectedIncident);
+  const incidentType = goldStar && goldStarFlag ? goldStarFlag : selectedIncident?.name || "";
   const [selectedHomeTerminal, setHomeTerminal] = useState(record?.homeTerminal || "");
   const [submittedBy, setSubmittedBy] = useState(record ? { name: record.submittedBy } : {});
   const [updatedBy, setUpdatedBy] = useState(null);
@@ -205,7 +222,7 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
     event.preventDefault();
     if (saving.current) return;
     const fields = {
-      homeTerminal: selectedHomeTerminal, incident: selectedIncident?.name || "",
+      homeTerminal: selectedHomeTerminal, incident: incidentType,
       description: finalDescription, contactMethod,
     };
     const changes = Object.fromEntries(Object.entries(fields).filter(([k,v]) => !editing || v !== record[k]));
@@ -299,8 +316,9 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
   const types = formData.types.map(group => ({
     ...group, items: (group.items || []).map(name => ({ id: name, name })),
   }));
-  if (record?.incident && !types.some(group => group.items.some(item => item.name === record.incident))) {
-    types.push({ columnName: "Saved coaching type", items: [{ id: record.incident, name: record.incident }] });
+  const savedType = isGoldStarFlag(record?.incident) ? GOLD_STAR : record?.incident;
+  if (savedType && !types.some(group => group.items.some(item => item.name === savedType))) {
+    types.push({ columnName: "Saved coaching type", items: [{ id: savedType, name: savedType }] });
   }
   const inputClass =
     "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30";
@@ -362,8 +380,33 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
           required
           items={types}
           selectedPerson={selectedIncident}
-          setSelectedPerson={setSelectedIncident}
+          setSelectedPerson={(item) => {
+            setSelectedIncident(item);
+            if (!isGoldStar(item)) setGoldStarFlag("");
+          }}
         />
+
+        {goldStar && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+            <h3 className="text-sm font-semibold text-emerald-900">Gold Star Details</h3>
+            <p className="mt-1 text-xs text-emerald-700">
+              Check one if this gold star is for Driver of the Month or a clean inspection. Leave both unchecked for any other recognition.
+            </p>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:gap-6">
+              {GOLD_STAR_FLAGS.map((flag) => (
+                <label key={flag.type} className="flex items-center gap-2 text-sm text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={goldStarFlag === flag.type}
+                    onChange={(e) => setGoldStarFlag(e.target.checked ? flag.type : "")}
+                    className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  {flag.label}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
 
         {structuredCall && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
