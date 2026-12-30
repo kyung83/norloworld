@@ -91,15 +91,13 @@ const formatTimeForDescription = (timeValue) => {
 
 function SectionLabel({ children }) {
   return (
-    <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-emerald-700">
-      {children}
-    </p>
+    <h2>{children}</h2>
   );
 }
 
-function Field({ label, required, children }) {
+function Field({ label, required, children, fullRow }) {
   return (
-    <div className="flex flex-col gap-1">
+    <div className={fullRow ? "form-field full-row" : "form-field"}>
       <label className="text-sm font-medium text-slate-700">
         {required && <span className="mr-0.5 text-red-500">*</span>}
         {label}
@@ -325,7 +323,7 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
 
   return (
     <form onSubmit={handleSubmit} noValidate>
-      <fieldset disabled={postLoading} className="space-y-6">
+      <fieldset disabled={postLoading} className="form-sections">
 
       {/* Shown only when we are rendering from the stored copy while a
           refresh is still running, or when the refresh failed outright. */}
@@ -352,7 +350,7 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
       )}
 
       {/* Driver Info */}
-      <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 space-y-4">
+      <div className="coaching-section driver-fields">
         <SectionLabel>Driver Information</SectionLabel>
         {editing ? <Field label="Driver"><span>{record.driverName}</span></Field> : <ComboBox
           title="Driver Name"
@@ -373,7 +371,7 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
       </div>
 
       {/* Coaching Details */}
-      <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 space-y-4">
+      <div className="coaching-section detail-fields">
         <SectionLabel>Coaching Details</SectionLabel>
         <ComboBoxGroup
           title="Coaching Type"
@@ -386,8 +384,24 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
           }}
         />
 
+        <div className="cost-field">
+          {editing && <p className="text-sm text-slate-700">Current total · <strong>{
+            record.costNeedsReview ? "Needs review" :
+              record.totalCostCents == null ? "No cost recorded" : formatCost(record.totalCostCents)
+          }</strong></p>}
+          <label className="block text-sm font-medium text-slate-700" htmlFor="incident-cost">
+            {editing ? "Additional cost" : "Initial cost"} (optional)
+          </label>
+          <input id="incident-cost" type="text" inputMode="decimal" placeholder="$0.00"
+            value={costInput} onChange={e => setCostInput(e.target.value)} disabled={record?.costNeedsReview}
+            aria-invalid={invalidCost} aria-describedby="cost-feedback" className={inputClass} />
+          <p id="cost-feedback" aria-live="polite" className={invalidCost ? "text-sm text-red-700" : "text-sm text-slate-600"}>
+            {costFeedback}
+          </p>
+        </div>
+
         {goldStar && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+          <div className="full-row border border-emerald-200 bg-emerald-50 p-2">
             <h3 className="text-sm font-semibold text-emerald-900">Gold Star Details</h3>
             <p className="mt-1 text-xs text-emerald-700">
               Check one if this gold star is for Driver of the Month or a clean inspection. Leave both unchecked for any other recognition.
@@ -409,12 +423,12 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
         )}
 
         {structuredCall && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+          <div className="full-row border border-emerald-200 bg-emerald-50 p-2">
             <h3 className="text-sm font-semibold text-emerald-900">Call-in Details</h3>
             <p className="mt-1 text-xs text-emerald-700">
               Fill in the times below — the description will be generated automatically.
             </p>
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="call-times">
               <Field label="Date driver called in" required>
                 <input type="date" value={calledInDate} onChange={(e) => setCalledInDate(e.target.value)} className={inputClass} />
               </Field>
@@ -431,39 +445,24 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
           </div>
         )}
 
-        <Field label="Description" required>
+        <Field label="Description" required fullRow>
           <textarea
-            rows={4}
+            rows={2}
             onChange={(e) => setDescription(e.target.value)}
             value={finalDescription}
             readOnly={structuredCall}
             placeholder={structuredCall ? "" : "Describe the coaching incident…"}
-            className={`${inputClass} resize-none ${structuredCall ? "cursor-not-allowed bg-slate-100 text-slate-500" : ""}`}
+            className={`${inputClass} resize-y ${structuredCall ? "cursor-not-allowed bg-slate-100 text-slate-500" : ""}`}
           />
         </Field>
-        <div className="space-y-2">
-          {editing && <p className="text-sm text-slate-700">Current total · <strong>{
-            record.costNeedsReview ? "Needs review" :
-              record.totalCostCents == null ? "No cost recorded" : formatCost(record.totalCostCents)
-          }</strong></p>}
-          <label className="block text-sm font-medium text-slate-700" htmlFor="incident-cost">
-            {editing ? "Additional cost" : "Initial cost"} (optional)
-          </label>
-          <input id="incident-cost" type="text" inputMode="decimal" placeholder="$0.00"
-            value={costInput} onChange={e => setCostInput(e.target.value)} disabled={record?.costNeedsReview}
-            aria-invalid={invalidCost} aria-describedby="cost-feedback" className={inputClass} />
-          <p id="cost-feedback" aria-live="polite" className={invalidCost ? "text-sm text-red-700" : "text-sm text-slate-600"}>
-            {costFeedback}
-          </p>
-        </div>
       </div>
 
       {/* Submission Info */}
-      <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 space-y-4">
+      <div className="coaching-section submission-fields">
         <SectionLabel>Submission Info</SectionLabel>
 
         {editing && (
-          <div className="text-sm text-slate-600">Originally submitted by {record.submittedBy || "unknown"} · {record.dateLabel}</div>
+          <div className="full-row text-sm text-slate-600">Originally submitted by {record.submittedBy || "unknown"} · {record.dateLabel}</div>
         )}
         <ComboBox
           title={editing ? "Updated by" : "Submitted By"}
@@ -473,7 +472,7 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
           setSelectedPerson={editing ? setUpdatedBy : setSubmittedBy}
         />
 
-        <Field label="Made contact with driver regarding this coaching by" required>
+        <Field label="Contact method" required>
           <select
             value={contactMethod}
             onChange={(e) => setContactMethod(e.target.value)}
@@ -549,4 +548,4 @@ export default function MainForm({ record = null, onSaved, onBusy }) {
 
 MainForm.propTypes = { record: PropTypes.object, onSaved: PropTypes.func.isRequired, onBusy: PropTypes.func.isRequired };
 SectionLabel.propTypes = { children: PropTypes.node };
-Field.propTypes = { children: PropTypes.node, label: PropTypes.string, required: PropTypes.bool };
+Field.propTypes = { fullRow: PropTypes.bool, children: PropTypes.node, label: PropTypes.string, required: PropTypes.bool };

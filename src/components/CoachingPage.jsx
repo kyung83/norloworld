@@ -49,11 +49,10 @@ export default function CoachingPage() {
     setGeneration(value => value + 1);
   }
 
-  return <div className="space-y-5">
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Incident action">
+  return <div className="space-y-3">
+    <div className="incident-actions-bar" role="group" aria-label="Incident action">
       {[false, true].map(mode => <button type="button" key={String(mode)} disabled={saving}
         aria-pressed={editing === mode}
-        className={editing === mode ? "rounded-lg bg-emerald-700 px-4 py-2 text-white" : "rounded-lg border px-4 py-2"}
         onClick={() => { if (editing !== mode) { setEditing(mode); setMessage(""); resetSearch(); } }}>
         {mode ? "Update existing incident" : "New incident"}
       </button>)}

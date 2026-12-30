@@ -1,3 +1,49 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+:root { font-family: "Segoe UI", system-ui, sans-serif; color: #18251b; background: #f2f3f0; }
+.app-header { position: sticky; top: 0; z-index: 40; min-height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 clamp(8px,1vw,16px); color: white; background: #1a472a; border-bottom: 3px solid #327742; }
+.brand { display: flex; align-items: center; gap: 12px; font-size: 19px; line-height: 1.1; font-weight: 700; letter-spacing: -.015em; }
+.brand-logo { flex: none; background: white; border-radius: 4px; padding: 1px 3px; }
+.brand img { width: 120px; height: 55px; object-fit: contain; }
+.coaching-form { width: min(100%, 980px); margin-inline: auto; padding: 8px clamp(8px,1.5vw,20px) 16px; }
+.incident-actions-bar { display: flex; flex-wrap: wrap; gap: 6px; border: 1px solid #c6ccc1; border-left: 4px solid #1a472a; background: #e6eed9; padding: 7px 10px; }
+.incident-actions-bar button, .coaching-form button[type=submit] { border: 1px solid #98ae98; border-radius: 4px; padding: 6px 12px; background: white; color: #143421; font-size: 13px; font-weight: 650; }
+.incident-actions-bar button[aria-pressed=true], .coaching-form button[type=submit]:enabled { color: white; background: #28753d; border-color: #256336; }
+.coaching-form button:disabled { opacity: .55; }
+.form-sections { display: grid; gap: 6px; min-width: 0; }
+.coaching-section { display: grid; align-items: start; gap: 5px 12px; min-width: 0; padding: 0 10px 7px; background: white; border: 1px solid #c6ccc1; border-radius: 4px; }
+.coaching-section > h2 { margin-inline: -10px; padding: 3px 10px; border-radius: 3px 3px 0 0; background: #274e13; color: white; font-size: 14px; font-weight: 700; grid-column: 1/-1; }
+.form-field { display: flex; flex-direction: column; }
+.coaching-section > *, .form-field, .form-field > input { min-width: 0; }
+.full-row { grid-column: 1/-1; }
+.coaching-section :is(input:not([type=file], [type=checkbox]), select, textarea) { margin-top: 2px; padding-block: 4px; font-size: 14px; line-height: 20px; }
+.coaching-section :is(input:not([type=file], [type=checkbox]), select) { height: 32px; }
+.coaching-section input[role=combobox] { margin-top: 0; }
+.cost-field #cost-feedback { margin-top: 2px; font-size: 12px; line-height: 16px; }
+.call-times { margin-top: 5px; display: grid; gap: 6px 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.coaching-section label { color: #213f2b; font-size: 13px; font-weight: 650; }
+.coaching-form :is(input, select, textarea) { border-radius: 4px; }
+.coaching-form :focus-visible, .site-switch:focus-visible { outline: 3px solid #24728a; outline-offset: 2px; }
+@media (min-width: 360px) {
+  .driver-fields, .submission-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .submission-fields > :last-child { grid-column: 1/-1; }
+}
+@media (min-width: 640px) {
+  .detail-fields { grid-template-columns: minmax(0,2fr) minmax(0,1fr); }
+  .submission-fields { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .submission-fields > :last-child { grid-column: auto; }
+  .call-times { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@media (max-width: 639px) {
+  .coaching-section :is(input:not([type=file], [type=checkbox]), select) { height: 44px; }
+}
+.site-switch { display: inline-flex; flex: none; align-items: center; gap: 5px; min-height: 32px; padding: 4px 10px; color: white; background: #28753d; border: 1px solid #569963; border-radius: 4px; font: 650 13px/18px "Segoe UI", system-ui, sans-serif; text-decoration: none; }
+.site-switch:hover { background: #316b36; }
+.site-switch:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+@media (max-width: 480px) {
+  .app-header { gap: 6px; }
+  .brand { min-width: 0; gap: 6px; font-size: 15px; line-height: 1.1; }
+  .brand img { width: 77px; height: 42px; }
+  .site-switch { min-height: 44px; padding-inline: 7px; }
+}
